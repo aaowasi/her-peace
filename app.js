@@ -1,375 +1,228 @@
-const STORAGE_KEY = "rhythm_tracker_v1";
+import { findWeakestDay, generateBrief } from "./ai-copilot.js";
+
+const STORAGE_KEY = "her_peace_v4_state";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-const defaultData = () => {
-  const habits = ["Read five pages", "Go for a walk", "Write down one idea"];
-  const cycles = [
-    { name: "Cycle 1", start: "2027-01-04", checks: {} },
-    { name: "Cycle 2", start: "2027-03-22", checks: {} },
-    { name: "Cycle 3", start: "2027-06-14", checks: {} },
-    { name: "Cycle 4", start: "2027-09-06", checks: {} }
-  ];
-
-  // Seed sample checks for Cycle 1 so the chart looks alive on first visit
-  const samplePattern = [
-    [1,1,1,1,1,0,0, 1,1,1,1,1,0,0, 1,1,1,1,1,1,0], // 16/21 = 76%
-    [1,1,1,1,1,1,0, 1,1,1,1,0,0,0, 1,1,1,1,1,0,0], // 15/21 = 71%
-    [1,1,1,1,0,0,0, 1,1,1,1,1,0,0, 1,1,1,1,1,0,0], // 14/21 = 67%
-    [1,1,1,1,0,0,0, 1,1,1,1,0,0,0, 1,1,1,1,1,0,0], // 13/21 = 62%
-    [1,1,1,1,1,1,1, 1,1,1,1,0,0,0, 1,1,1,1,1,0,0], // 16/21 = 76%
-    [1,1,1,1,1,1,0, 1,1,1,1,1,0,0, 1,1,1,1,1,0,0], // 16/21 = 71-76%
-    [1,1,1,1,1,0,0, 1,1,1,1,1,1,0, 1,1,1,1,1,0,0], // 16/21 = 76%
-    [1,1,0,0,0,0,0, 1,0,0,0,0,0,0, 1,0,0,0,0,0,0]  // 4/21 = 19%
-  ];
-
-  samplePattern.forEach((arr, wIdx) => {
-    const w = wIdx + 1;
-    cycles[0].checks[w] = {};
-    for (let h = 0; h < 3; h++) {
-      for (let d = 0; d < 7; d++) {
-        cycles[0].checks[w][`${h}-${d}`] = arr[h * 7 + d] === 1;
-      }
-    }
-  });
-
+function createDefaultState() {
   return {
-    title: "Your Name",
-    target: 85,
-    theme: "dark",
-    hideIntro: false,
+    theme: "obsidian",
+    targetPct: 85,
     activeCycle: 0,
-    activeWeek: 5,
-    habits,
-    cycles
+    activeWeek: 0,
+    habits: ["Read five pages", "Go for a walk", "Write down one idea"],
+    cycles: Array.from({ length: 4 }, (_, c) => ({
+      name: `Cycle ${c + 1}`,
+      weeks: Array.from({ length: 12 }, () => ({
+        checks: [],
+        note: ""
+      }))
+    }))
   };
-};
+}
 
 let state = loadState();
+let lastBriefText = "";
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  return defaultData();
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (raw && Array.isArray(raw.cycles) && Array.isArray(raw.habits)) return raw;
+  } catch (_) {}
+  return createDefaultState();
 }
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-function formatDate(dateObj) {
-  return dateObj.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+function getWeekChecks(cycleIdx, weekIdx, habitCount = state.habits.length) {
+  const week = state.cycles[cycleIdx].weeks[weekIdx];
+  return Array.from({ length: habitCount }, (_, h) =>
+    Array.from({ length: 7 }, (_, d) => Boolean(week.checks?.[h]?.[d]))
+  );
 }
 
-function addDays(isoStr, days) {
-  const d = new Date(isoStr + "T00:00:00");
-  d.setDate(d.getDate() + days);
-  return d;
-}
-
-function getWeekStats(cycle, weekNum) {
-  const checks = cycle.checks[weekNum] || {};
+function calcWeekPct(cycleIdx, weekIdx) {
+  const checks = getWeekChecks(cycleIdx, weekIdx);
+  const total = checks.length * 7;
+  if (!total) return { done: 0, total: 0, pct: 0, hasMarks: false };
   let done = 0;
-  let hasAny = false;
-  for (let h = 0; h < 3; h++) {
-    for (let d = 0; d < 7; d++) {
-      if (checks[`${h}-${d}`] !== undefined) hasAny = true;
-      if (checks[`${h}-${d}`] === true) done++;
+  for (const row of checks) for (const v of row) if (v) done++;
+  return { done, total, pct: Math.round((done / total) * 100), hasMarks: done > 0 };
+}
+
+function calcStreak() {
+  const cycle = state.cycles[state.activeCycle];
+  let streak = 0;
+  for (let w = state.activeWeek; w >= 0; w--) {
+    const checks = getWeekChecks(state.activeCycle, w);
+    for (let d = 6; d >= 0; d--) {
+      const anyDone = checks.some((row) => row[d]);
+      if (anyDone) streak++;
+      else return streak;
     }
   }
-  const pct = Math.round((done / 21) * 100);
-  return { done, total: 21, pct, hasAny: done > 0 };
+  return streak;
+}
+
+function renderChart() {
+  const mount = document.getElementById("chart-mount");
+  const cycle = state.cycles[state.activeCycle];
+  const pcts = cycle.weeks.map((_, i) => calcWeekPct(state.activeCycle, i).pct);
+  const targetY = 140 - (state.targetPct / 100) * 120;
+  const pts = pcts.map((p, i) => `${30 + i * 74},${140 - (p / 100) * 120}`).join(" ");
+
+  mount.innerHTML = `
+    <svg viewBox="0 0 940 165" width="100%" role="img" aria-label="Weekly execution chart">
+      <line x1="24" y1="${targetY}" x2="920" y2="${targetY}" stroke="currentColor" stroke-dasharray="6 6" opacity="0.45" />
+      <polyline fill="none" stroke="var(--accent)" stroke-width="3" points="${pts}" />
+      ${pcts.map((p, i) => {
+        const x = 30 + i * 74;
+        const y = 140 - (p / 100) * 120;
+        const active = i === state.activeWeek;
+        return `<circle cx="${x}" cy="${y}" r="${active ? 6 : 4}" fill="${active ? "var(--accent)" : "var(--bg)"}" stroke="var(--accent)" stroke-width="2.5" />
+                <text x="${x}" y="158" text-anchor="middle" fill="currentColor" font-size="11" opacity="0.75">W${i + 1} · ${p}%</text>`;
+      }).join("")}
+    </svg>
+  `;
 }
 
 function render() {
-  // Theme
-  document.documentElement.setAttribute("data-theme", state.theme);
-  document.querySelectorAll(".dock-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.themeSet === state.theme);
-  });
-
-  // Title & intro
-  document.getElementById("site-title").textContent = state.title || "My Rhythm";
-  document.getElementById("intro-target").textContent = `${state.target}%`;
-  document.getElementById("chart-target-label").textContent = `${state.target}%`;
-  document.getElementById("intro-card").style.display = state.hideIntro ? "none" : "block";
-
-  // Cycle selector
-  const cycleSelect = document.getElementById("cycle-select");
-  cycleSelect.innerHTML = "";
-  state.cycles.forEach((c, idx) => {
-    const opt = document.createElement("option");
-    opt.value = idx;
-    opt.textContent = c.name;
-    if (idx === state.activeCycle) opt.selected = true;
-    cycleSelect.appendChild(opt);
+  document.body.dataset.theme = state.theme;
+  document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.themePick === state.theme);
   });
 
   const cycle = state.cycles[state.activeCycle];
-  const cycleStart = addDays(cycle.start, 0);
-  const cycleEnd = addDays(cycle.start, 12 * 7 - 1);
-  document.getElementById("cycle-range").textContent =
-    `${formatDate(cycleStart)} – ${formatDate(cycleEnd)}, ${cycleStart.getFullYear()}`.toUpperCase();
-  document.getElementById("chart-title").textContent = `${cycle.name} · Weekly execution`;
+  const weekObj = cycle.weeks[state.activeWeek];
+  const checks = getWeekChecks(state.activeCycle, state.activeWeek);
+  const weekStats = calcWeekPct(state.activeCycle, state.activeWeek);
 
-  // Stats
-  let loggedCount = 0;
-  let pctSum = 0;
-  const weekStats = [];
-  for (let w = 1; w <= 12; w++) {
-    const ws = getWeekStats(cycle, w);
-    weekStats.push(ws);
-    if (ws.hasAny) {
-      loggedCount++;
-      pctSum += ws.pct;
-    }
-  }
-  const cyclePct = loggedCount > 0 ? Math.round(pctSum / loggedCount) : 0;
-  const currentWs = weekStats[state.activeWeek - 1];
+  const loggedWeeks = cycle.weeks.map((_, i) => calcWeekPct(state.activeCycle, i)).filter((x) => x.hasMarks);
+  const cyclePct = loggedWeeks.length
+    ? Math.round(loggedWeeks.reduce((a, b) => a + b.pct, 0) / loggedWeeks.length)
+    : 0;
 
   document.getElementById("stat-cycle").textContent = `${cyclePct}%`;
-  document.getElementById("stat-week").textContent = `${currentWs.pct}%`;
-  document.getElementById("stat-logged").textContent = `${loggedCount}/12`;
+  document.getElementById("stat-week").textContent = `${weekStats.pct}%`;
+  document.getElementById("stat-streak").textContent = `${calcStreak()}d`;
+  document.getElementById("stat-logged").textContent = `${loggedWeeks.length}/${cycle.weeks.length}`;
+  document.getElementById("target-label").textContent = state.targetPct;
+  document.getElementById("target-input").value = state.targetPct;
+  document.getElementById("chart-title").textContent = `${cycle.name} · Weekly Execution`;
+  document.getElementById("week-heading").textContent = `Week ${state.activeWeek + 1}`;
+  document.getElementById("week-fraction").textContent = `${weekStats.done}/${weekStats.total}`;
+  document.getElementById("reflection-note").value = weekObj.note || "";
 
-  renderChart(weekStats);
-  renderWeekPills();
-  renderHabitGrid(cycle, currentWs);
-}
+  const cycleTabs = document.getElementById("cycle-tabs");
+  cycleTabs.innerHTML = state.cycles.map((c, i) =>
+    `<button type="button" class="chip ${i === state.activeCycle ? "active" : ""}" data-cycle="${i}">${c.name}</button>`
+  ).join("");
 
-function renderChart(weekStats) {
-  const svg = document.getElementById("rhythm-chart");
-  const W = 760, H = 220;
-  const padL = 36, padR = 44, padT = 36, padB = 34;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const weekPills = document.getElementById("week-pills");
+  weekPills.innerHTML = cycle.weeks.map((_, i) =>
+    `<button type="button" class="chip ${i === state.activeWeek ? "active" : ""}" data-week="${i}">Week ${i + 1}</button>`
+  ).join("");
 
-  const xPos = (w) => padL + ((w - 1) / 11) * plotW;
-  const yPos = (pct) => padT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
-
-  let svgHTML = `
-    <defs>
-      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-        <feGaussianBlur stdDeviation="5" result="coloredBlur" />
-        <feMerge>
-          <feMergeNode in="coloredBlur" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-    </defs>
+  const table = document.getElementById("habit-table");
+  table.innerHTML = `
+    <thead><tr><th>Habit</th>${DAYS.map((d) => `<th>${d}</th>`).join("")}</tr></thead>
+    <tbody>
+      ${state.habits.map((name, h) => `
+        <tr>
+          <td><button type="button" class="habit-name-btn" data-rename="${h}">${name}</button></td>
+          ${DAYS.map((_, d) => {
+            const done = checks[h][d];
+            return `<td><button type="button" class="check-box ${done ? "done" : ""}" data-toggle="${h}:${d}">${done ? "✓" : ""}</button></td>`;
+          }).join("")}
+        </tr>
+      `).join("")}
+    </tbody>
   `;
 
-  // Target dashed line
-  const ty = yPos(state.target);
-  svgHTML += `
-    <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="var(--muted)" stroke-opacity="0.35" stroke-dasharray="5 6" stroke-width="1.5" />
-    <text x="${W - padR + 6}" y="${ty + 4}" fill="var(--muted)" font-size="11" font-weight="600">${state.target}%</text>
-  `;
-
-  // Build line path for logged weeks
-  let pathD = "";
-  let first = true;
-  weekStats.forEach((ws, idx) => {
-    if (!ws.hasAny) return;
-    const x = xPos(idx + 1);
-    const y = yPos(ws.pct);
-    pathD += first ? `M ${x} ${y}` : ` L ${x} ${y}`;
-    first = false;
-  });
-
-  if (pathD) {
-    svgHTML += `<path d="${pathD}" fill="none" stroke="var(--text)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />`;
-  }
-
-  // Points & labels
-  weekStats.forEach((ws, idx) => {
-    const w = idx + 1;
-    if (!ws.hasAny) return;
-    const x = xPos(w);
-    const y = yPos(ws.pct);
-    const isActive = w === state.activeWeek;
-
-    if (isActive) {
-      svgHTML += `
-        <circle cx="${x}" cy="${y}" r="8" fill="var(--accent)" filter="url(#glow)" />
-        <text x="${x}" y="${y - 18}" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">${ws.pct}%</text>
-      `;
-    } else {
-      svgHTML += `
-        <circle cx="${x}" cy="${y}" r="5.5" fill="var(--surface)" stroke="var(--text)" stroke-width="2.2" />
-        <text x="${x}" y="${y - 14}" text-anchor="middle" fill="var(--muted)" font-size="11.5" font-weight="600">${ws.pct}%</text>
-      `;
-    }
-  });
-
-  svg.innerHTML = svgHTML;
+  renderChart();
+  saveState();
 }
 
-function renderWeekPills() {
-  const wrap = document.getElementById("week-pills");
-  wrap.innerHTML = "";
-  for (let w = 1; w <= 12; w++) {
-    const btn = document.createElement("button");
-    btn.className = "week-pill" + (w === state.activeWeek ? " active" : "");
-    btn.textContent = w;
-    btn.addEventListener("click", () => {
-      state.activeWeek = w;
-      saveState();
-      render();
-    });
-    wrap.appendChild(btn);
-  }
+async function runCopilot() {
+  const cycle = state.cycles[state.activeCycle];
+  const weekStats = calcWeekPct(state.activeCycle, state.activeWeek);
+  const checks = getWeekChecks(state.activeCycle, state.activeWeek);
+  const payload = {
+    cycleName: cycle.name,
+    week: state.activeWeek + 1,
+    weekPct: weekStats.pct,
+    targetPct: state.targetPct,
+    streakDays: calcStreak(),
+    weakestDay: findWeakestDay(checks, state.habits.length),
+    habits: state.habits,
+    note: cycle.weeks[state.activeWeek].note || ""
+  };
+  const apiKey = document.getElementById("ai-key").value.trim();
+  const brief = await generateBrief(payload, { apiKey });
+  lastBriefText = `${brief.summary}\n\nNext steps:\n${brief.instructions.map((x) => `- ${x}`).join("\n")}`;
+  document.getElementById("ai-output").textContent = `[${brief.source}] ${lastBriefText}`;
 }
 
-function renderHabitGrid(cycle, currentWs) {
-  const wStart = addDays(cycle.start, (state.activeWeek - 1) * 7);
-  const wEnd = addDays(cycle.start, (state.activeWeek - 1) * 7 + 6);
-  document.getElementById("week-title").textContent =
-    `Week ${state.activeWeek} · ${formatDate(wStart)} – ${formatDate(wEnd)}`;
-  document.getElementById("week-score").textContent = `${currentWs.done}/21`;
-
-  const grid = document.getElementById("habit-grid");
-  grid.innerHTML = "";
-
-  // Headers
-  const hLabel = document.createElement("div");
-  hLabel.className = "grid-header";
-  hLabel.textContent = "Habit";
-  grid.appendChild(hLabel);
-
-  for (let d = 0; d < 7; d++) {
-    const dateObj = addDays(cycle.start, (state.activeWeek - 1) * 7 + d);
-    const cell = document.createElement("div");
-    cell.className = "grid-header";
-    cell.innerHTML = `${DAYS[d]}<span>${dateObj.getDate()}</span>`;
-    grid.appendChild(cell);
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.dataset.themePick) { state.theme = t.dataset.themePick; render(); }
+  if (t.dataset.cycle !== undefined) { state.activeCycle = Number(t.dataset.cycle); state.activeWeek = 0; render(); }
+  if (t.dataset.week !== undefined) { state.activeWeek = Number(t.dataset.week); render(); }
+  if (t.dataset.rename !== undefined) {
+    const idx = Number(t.dataset.rename);
+    const next = prompt("Rename habit:", state.habits[idx]);
+    if (next && next.trim()) { state.habits[idx] = next.trim(); render(); }
   }
-
-  // Habit rows
-  const weekChecks = cycle.checks[state.activeWeek] || {};
-  state.habits.forEach((habit, hIdx) => {
-    const nameEl = document.createElement("div");
-    nameEl.className = "habit-name";
-    nameEl.textContent = habit;
-    nameEl.title = "Click to rename habit";
-    nameEl.addEventListener("click", () => {
-      const updated = prompt("Rename habit:", habit);
-      if (updated && updated.trim()) {
-        state.habits[hIdx] = updated.trim();
-        saveState();
-        render();
-      }
-    });
-    grid.appendChild(nameEl);
-
-    for (let d = 0; d < 7; d++) {
-      const key = `${hIdx}-${d}`;
-      const isDone = weekChecks[key] === true;
-      const btn = document.createElement("button");
-      btn.className = "check-btn" + (isDone ? " done" : "");
-      btn.textContent = isDone ? "✓" : "";
-      btn.setAttribute("aria-label", `${habit} on ${DAYS[d]}`);
-      btn.addEventListener("click", () => {
-        if (!cycle.checks[state.activeWeek]) cycle.checks[state.activeWeek] = {};
-        cycle.checks[state.activeWeek][key] = !isDone;
-        saveState();
-        render();
-      });
-      grid.appendChild(btn);
-    }
-  });
-}
-
-// Event listeners
-document.getElementById("btn-hide-intro").addEventListener("click", () => {
-  state.hideIntro = true;
-  saveState();
-  render();
-});
-
-document.getElementById("cycle-select").addEventListener("change", (e) => {
-  state.activeCycle = Number(e.target.value);
-  state.activeWeek = 1;
-  saveState();
-  render();
-});
-
-document.querySelectorAll(".dock-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.theme = btn.dataset.themeSet;
-    saveState();
-    render();
-  });
-});
-
-// Modal
-const modal = document.getElementById("edit-modal");
-document.getElementById("btn-edit-goals").addEventListener("click", () => {
-  document.getElementById("input-name").value = state.title;
-  document.getElementById("input-target").value = state.target;
-  document.getElementById("input-habit-0").value = state.habits[0];
-  document.getElementById("input-habit-1").value = state.habits[1];
-  document.getElementById("input-habit-2").value = state.habits[2];
-  modal.classList.remove("hidden");
-});
-
-document.getElementById("btn-close-modal").addEventListener("click", () => {
-  modal.classList.add("hidden");
-});
-
-document.getElementById("btn-save-settings").addEventListener("click", () => {
-  state.title = document.getElementById("input-name").value.trim() || "Your Name";
-  state.target = Math.max(10, Math.min(100, Number(document.getElementById("input-target").value) || 85));
-  state.habits = [
-    document.getElementById("input-habit-0").value.trim() || "Habit 1",
-    document.getElementById("input-habit-1").value.trim() || "Habit 2",
-    document.getElementById("input-habit-2").value.trim() || "Habit 3"
-  ];
-  saveState();
-  modal.classList.add("hidden");
-  render();
-});
-
-document.getElementById("btn-reset-demo").addEventListener("click", () => {
-  if (confirm("Reset all data to the default starter template?")) {
-    state = defaultData();
-    saveState();
-    modal.classList.add("hidden");
+  if (t.dataset.toggle) {
+    const [h, d] = t.dataset.toggle.split(":").map(Number);
+    const checks = getWeekChecks(state.activeCycle, state.activeWeek);
+    checks[h][d] = !checks[h][d];
+    state.cycles[state.activeCycle].weeks[state.activeWeek].checks = checks;
     render();
   }
 });
 
-// Export / Import JSON
+document.getElementById("btn-add-habit").addEventListener("click", () => {
+  const name = prompt("New habit name:");
+  if (name && name.trim()) { state.habits.push(name.trim()); render(); }
+});
+document.getElementById("target-input").addEventListener("change", (e) => {
+  state.targetPct = Math.max(1, Math.min(100, Number(e.target.value) || 85));
+  render();
+});
+document.getElementById("reflection-note").addEventListener("input", (e) => {
+  state.cycles[state.activeCycle].weeks[state.activeWeek].note = e.target.value;
+  saveState();
+});
 document.getElementById("btn-export").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
-  a.download = "rhythm-tracker-backup.json";
+  a.href = URL.createObjectURL(blob);
+  a.download = "her-peace-backup.json";
   a.click();
-  URL.revokeObjectURL(url);
+});
+document.getElementById("import-input").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (Array.isArray(parsed.cycles) && Array.isArray(parsed.habits)) { state = parsed; render(); }
+  } catch (_) {}
 });
 
-document.getElementById("input-import").addEventListener("change", (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const parsed = JSON.parse(reader.result);
-      if (parsed.cycles && parsed.habits) {
-        state = parsed;
-        saveState();
-        modal.classList.add("hidden");
-        render();
-      } else {
-        alert("Invalid backup file.");
-      }
-    } catch {
-      alert("Could not read JSON file.");
-    }
-  };
-  reader.readAsText(file);
+const modal = document.getElementById("ai-modal");
+document.getElementById("btn-ai").addEventListener("click", () => modal.showModal());
+document.getElementById("btn-ai-inline").addEventListener("click", async () => { modal.showModal(); await runCopilot(); });
+document.getElementById("ai-close").addEventListener("click", () => modal.close());
+document.getElementById("ai-generate").addEventListener("click", runCopilot);
+document.getElementById("ai-copy").addEventListener("click", () => navigator.clipboard?.writeText(lastBriefText));
+document.getElementById("ai-apply").addEventListener("click", () => {
+  if (!lastBriefText) return;
+  const w = state.cycles[state.activeCycle].weeks[state.activeWeek];
+  w.note = [w.note, lastBriefText].filter(Boolean).join("\n\n");
+  render();
+  modal.close();
 });
 
 render();
