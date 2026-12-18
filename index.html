@@ -1,136 +1,116 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<!doctype html>
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>12-Week Rhythm Tracker</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>her-peace · Rhythm Tracker</title>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <span id="site-title">Your Name</span><span class="dot">.</span>
-        <span class="badge">Personal · editable</span>
+<body data-theme="obsidian">
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <header class="topbar glass">
+    <div class="brand">
+      <span class="brand-mark">HP</span>
+      <div>
+        <h1 id="brand-title">her-peace</h1>
+        <p id="brand-subtitle">Becoming steady enough to be her calm.</p>
       </div>
-      <div class="topbar-actions">
-        <button class="btn btn-ghost" id="btn-edit-goals">Edit goals</button>
-        <button class="btn btn-accent" id="btn-export">Export data</button>
-      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" class="btn ghost" id="btn-ai">AI Copilot</button>
+      <button type="button" class="btn ghost" id="btn-export">Export JSON</button>
+      <label class="btn ghost file-btn">
+        Import JSON
+        <input type="file" id="import-input" accept="application/json" hidden />
+      </label>
+      <button type="button" class="btn primary" id="btn-add-habit">+ Habit</button>
     </div>
   </header>
 
   <main class="container">
-    <!-- Dismissible Intro Card -->
-    <section class="card intro-card" id="intro-card">
-      <div class="intro-header">
-        <h2>12 weeks, 3 habits, 1 chart: see whether you keep the pace.</h2>
-        <button class="btn btn-ghost btn-sm" id="btn-hide-intro">Got it, hide</button>
-      </div>
-      <p class="muted">
-        A year is too long, a week too short. 12 weeks is enough for a habit to stick and for progress to show on the chart. The default target is <strong id="intro-target">85%</strong> of marks.
-      </p>
-      <ol class="intro-steps">
-        <li><span class="step-num">1</span> Write your 3 habits. Tap any name to rename it.</li>
-        <li><span class="step-num">2</span> Each evening, tap the squares for the day.</li>
-        <li><span class="step-num">3</span> On Sunday, check the week’s percentage. 85% and up means you’re in rhythm.</li>
-      </ol>
+    <section class="stats-grid">
+      <article class="card glass">
+        <span class="label">Cycle Execution</span>
+        <strong id="stat-cycle">0%</strong>
+      </article>
+      <article class="card glass">
+        <span class="label">Week Execution</span>
+        <strong id="stat-week">0%</strong>
+      </article>
+      <article class="card glass">
+        <span class="label">Active Streak</span>
+        <strong id="stat-streak">0d</strong>
+      </article>
+      <article class="card glass">
+        <span class="label">Weeks Logged</span>
+        <strong id="stat-logged">0/12</strong>
+      </article>
     </section>
 
-    <!-- Hero & Cycle Selector -->
-    <section class="hero">
-      <div class="hero-meta">
-        <span class="eyebrow" id="cycle-range">22 MAR – 13 JUN, 2027</span>
-        <select id="cycle-select" class="cycle-select" aria-label="Select cycle"></select>
-      </div>
-      <h1>12-week tracker. Rhythm beats rush.</h1>
-      <div class="stats-row">
-        <div class="stat">
-          <div class="stat-value" id="stat-cycle">0%</div>
-          <div class="stat-label">Cycle execution</div>
-        </div>
-        <div class="stat">
-          <div class="stat-value" id="stat-week">0%</div>
-          <div class="stat-label">Week execution</div>
-        </div>
-        <div class="stat">
-          <div class="stat-value" id="stat-logged">0/12</div>
-          <div class="stat-label">Weeks logged</div>
-        </div>
-      </div>
+    <section class="card glass controls-bar">
+      <div class="cycle-row" id="cycle-tabs"></div>
+      <div class="week-row" id="week-pills"></div>
     </section>
 
-    <!-- Chart Card -->
-    <section class="card chart-card">
+    <section class="card glass chart-card">
       <div class="card-head">
-        <h2 id="chart-title">Cycle 1 · Weekly execution</h2>
+        <div>
+          <h2 id="chart-title">Weekly Execution</h2>
+          <p class="muted">Dashed line marks your <span id="target-label">85</span>% target.</p>
+        </div>
+        <label class="inline-field">
+          Target %
+          <input type="number" id="target-input" min="1" max="100" value="85" />
+        </label>
       </div>
-      <div class="chart-wrap">
-        <svg id="rhythm-chart" viewBox="0 0 760 220" preserveAspectRatio="xMidYMid meet" aria-label="Weekly execution chart"></svg>
-      </div>
-      <div class="week-pills" id="week-pills"></div>
-      <p class="card-note">
-        Select a week to see its log. The dashed line marks the <span id="chart-target-label">85%</span> target.
-      </p>
+      <div id="chart-mount"></div>
     </section>
 
-    <!-- Weekly Log Card -->
-    <section class="card log-card">
-      <div class="log-head">
-        <div>
-          <h2 id="week-title">Week 1</h2>
-          <p class="muted small">Tap a square to mark the day. Tap a habit to rename it.</p>
-        </div>
-        <div class="week-score" id="week-score">0/21</div>
+    <section class="card glass matrix-card">
+      <div class="card-head">
+        <h2 id="week-heading">Week 1</h2>
+        <span class="pill" id="week-fraction">0/0</span>
       </div>
-      <div class="grid-scroll">
-        <div class="habit-grid" id="habit-grid"></div>
+      <div class="table-wrap">
+        <table class="habit-table" id="habit-table"></table>
       </div>
-      <p class="card-note">
-        Weekly execution is the share of all scheduled habit checkboxes you completed. Cycle execution averages weeks with at least one recorded mark. All entries save automatically in your browser.
-      </p>
+    </section>
+
+    <section class="card glass notes-card">
+      <div class="card-head">
+        <h2>Weekly Reflection</h2>
+        <button type="button" class="btn ghost" id="btn-ai-inline">Summarize Week</button>
+      </div>
+      <textarea id="reflection-note" rows="3" placeholder="What stayed steady this week? What needs less friction next week?"></textarea>
     </section>
   </main>
 
-  <!-- Floating Theme Switcher -->
-  <nav class="theme-dock" aria-label="Theme switcher">
-    <button class="dock-btn active" data-theme-set="dark">Dark</button>
-    <button class="dock-btn" data-theme-set="light">Light</button>
-    <button class="dock-btn" data-theme-set="journal">Journal</button>
+  <nav class="theme-dock glass" aria-label="Theme switcher">
+    <button type="button" data-theme-pick="obsidian" class="active">Obsidian</button>
+    <button type="button" data-theme-pick="frost">Frost</button>
+    <button type="button" data-theme-pick="warm">Warm</button>
   </nav>
 
-  <!-- Edit Goals Modal -->
-  <div class="modal-backdrop hidden" id="edit-modal">
-    <div class="modal">
-      <div class="modal-head">
-        <h3>Edit tracker settings</h3>
-        <button class="btn btn-ghost btn-sm" id="btn-close-modal">Close</button>
-      </div>
-      <div class="form-group">
-        <label for="input-name">Header Name / Title</label>
-        <input type="text" id="input-name" placeholder="Your Name" />
-      </div>
-      <div class="form-group">
-        <label for="input-target">Target Percentage (%)</label>
-        <input type="number" id="input-target" min="10" max="100" value="85" />
-      </div>
-      <div class="form-group">
-        <label>Your 3 Daily Habits</label>
-        <input type="text" id="input-habit-0" placeholder="Habit 1" />
-        <input type="text" id="input-habit-1" placeholder="Habit 2" />
-        <input type="text" id="input-habit-2" placeholder="Habit 3" />
-      </div>
-      <div class="modal-actions">
-        <label class="btn btn-ghost btn-sm file-label">
-          Import JSON
-          <input type="file" id="input-import" accept=".json" hidden />
-        </label>
-        <button class="btn btn-ghost btn-sm danger" id="btn-reset-demo">Reset data</button>
-        <button class="btn btn-accent" id="btn-save-settings">Save changes</button>
-      </div>
+  <dialog id="ai-modal" class="glass-modal">
+    <div class="modal-head">
+      <h2>Free AI Copilot</h2>
+      <button type="button" id="ai-close" class="btn ghost">Close</button>
     </div>
-  </div>
+    <div class="modal-body">
+      <label class="field">
+        <span>OpenRouter API Key (optional, session only — blank uses offline engine)</span>
+        <input type="password" id="ai-key" placeholder="sk-or-v1-..." autocomplete="off" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="ai-generate" class="btn primary">Generate Brief</button>
+        <button type="button" id="ai-copy" class="btn ghost">Copy</button>
+        <button type="button" id="ai-apply" class="btn ghost">Insert into Reflection</button>
+      </div>
+      <pre id="ai-output" class="ai-output">Click "Generate Brief" for a summary and next-week instructions.</pre>
+    </div>
+  </dialog>
 
-  <script src="app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
